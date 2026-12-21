@@ -1,0 +1,31 @@
+CREATE TABLE IF NOT EXISTS users (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(), name VARCHAR(80) NOT NULL,
+ email VARCHAR(255) UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+ currency VARCHAR(3) NOT NULL DEFAULT 'USD', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS tasks (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ title VARCHAR(180) NOT NULL, notes TEXT, due_date DATE, priority VARCHAR(10) NOT NULL DEFAULT 'normal' CHECK(priority IN ('low','normal','high')),
+ completed BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS tasks_user_due_idx ON tasks(user_id,due_date);
+CREATE TABLE IF NOT EXISTS habits (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ name VARCHAR(120) NOT NULL, target_per_week SMALLINT NOT NULL DEFAULT 7 CHECK(target_per_week BETWEEN 1 AND 7),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS habit_logs (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(), habit_id UUID NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+ log_date DATE NOT NULL DEFAULT CURRENT_DATE, UNIQUE(habit_id,log_date)
+);
+CREATE TABLE IF NOT EXISTS expenses (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ title VARCHAR(160) NOT NULL, amount NUMERIC(12,2) NOT NULL CHECK(amount > 0), category VARCHAR(40) NOT NULL DEFAULT 'Other',
+ spent_on DATE NOT NULL DEFAULT CURRENT_DATE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS expenses_user_date_idx ON expenses(user_id,spent_on);
+CREATE TABLE IF NOT EXISTS shopping_items (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ name VARCHAR(160) NOT NULL, quantity VARCHAR(60), checked BOOLEAN NOT NULL DEFAULT FALSE,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

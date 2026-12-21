@@ -1,0 +1,6 @@
+const router=require('express').Router();const {z}=require('zod');const db=require('../db');
+router.get('/',async(req,res,next)=>{try{const r=await db.query('SELECT * FROM shopping_items WHERE user_id=$1 ORDER BY checked ASC,created_at DESC',[req.user.id]);res.json(r.rows);}catch(e){next(e);}});
+router.post('/',async(req,res,next)=>{try{const d=z.object({name:z.string().trim().min(1).max(160),quantity:z.string().max(60).optional()}).parse(req.body);const r=await db.query('INSERT INTO shopping_items(user_id,name,quantity) VALUES($1,$2,$3) RETURNING *',[req.user.id,d.name,d.quantity||null]);res.status(201).json(r.rows[0]);}catch(e){next(e);}});
+router.patch('/:id',async(req,res,next)=>{try{const d=z.object({checked:z.boolean()}).parse(req.body);const r=await db.query('UPDATE shopping_items SET checked=$3 WHERE id=$1 AND user_id=$2 RETURNING *',[req.params.id,req.user.id,d.checked]);if(!r.rowCount)return res.status(404).json({error:'Shopping item not found.'});res.json(r.rows[0]);}catch(e){next(e);}});
+router.delete('/:id',async(req,res,next)=>{try{const r=await db.query('DELETE FROM shopping_items WHERE id=$1 AND user_id=$2',[req.params.id,req.user.id]);if(!r.rowCount)return res.status(404).json({error:'Shopping item not found.'});res.status(204).end();}catch(e){next(e);}});
+module.exports=router;
