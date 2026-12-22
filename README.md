@@ -113,19 +113,3 @@ For Android development over local HTTP, add `android:usesCleartextTraffic="true
 | DELETE | `/api/expenses/:id` | Yes | Delete expense |
 | GET/POST | `/api/shopping` | Yes | List/add shopping items |
 | PATCH/DELETE | `/api/shopping/:id` | Yes | Check off/delete item |
-
-## Important production work still required
-
-This is a runnable MVP foundation, not a claim of production certification. Before publishing, add HTTPS and managed secrets, database backups/migrations, email verification and password reset, automated API/widget/integration tests, account deletion/export, privacy policy and terms, production logging/monitoring, and push notifications. Reminder notifications are not yet implemented; the current version stores due dates and recurring habit check-ins but does not send background alerts. Expense data is manually entered; it does not connect to bank accounts.
-
-### One-time Android platform setup (PowerShell)
-
-Because the Flutter SDK is installed on your Windows PC, the package keeps the platform-specific generated files out of the source bundle. From `flutter_app/`, run:
-
-```powershell
-.\setup_android.ps1
-flutter pub get
-flutter run
-```
-
-The script runs `flutter create --platforms=android .` only if the Android platform folder is missing, then adds the local-development internet/HTTP settings to the Android manifest. Review and disable cleartext traffic before a release build.
