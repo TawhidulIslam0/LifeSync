@@ -1,20 +1,49 @@
 import 'package:flutter/material.dart';
-import 'services/api_service.dart';
 import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
+import 'services/api_service.dart';
+import 'services/notification_service.dart';
 
-void main() async {
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+final ValueNotifier<(String route, String? entityId)?> pendingNotificationRoute =
+    ValueNotifier(null);
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await ApiService.restoreSession();
+
+  try {
+    await ApiService.restoreSession();
+  } catch (_) {}
+
+  try {
+    await NotificationService.init(
+      onTap: (route, entityId) {
+        pendingNotificationRoute.value = (route, entityId);
+        appNavigatorKey.currentState?.popUntil((r) => r.isFirst);
+      },
+    );
+    await NotificationService.rescheduleAllFromStore();
+  } catch (_) {}
+
   runApp(const LifeSyncApp());
 }
 
 class LifeSyncApp extends StatelessWidget {
   const LifeSyncApp({super.key});
+
+  static bool get _isAuthenticated => ApiService.currentUser != null;
+
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'LifeSync', debugShowCheckedModeBanner: false,
-    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF5267D8), brightness: Brightness.light), useMaterial3: true, scaffoldBackgroundColor: const Color(0xFFF7F8FC), cardTheme: const CardThemeData(elevation: 0, color: Colors.white, margin: EdgeInsets.zero)),
-    home: ApiService.currentUser == null ? const AuthScreen() : const HomeShell(),
-  );
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      navigatorKey: appNavigatorKey,
+      title: 'LifeSync',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+        useMaterial3: true,
+      ),
+      home: _isAuthenticated ? const HomeShell() : const AuthScreen(),
+    );
+  }
 }
