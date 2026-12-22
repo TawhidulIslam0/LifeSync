@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import '../widgets/common.dart';
 
 class ExpensesScreen extends StatefulWidget {
@@ -45,10 +46,54 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     _load();
   }
 
+  Future<DateTime?> _pickReminderDateTime(
+    BuildContext context, {
+    DateTime? initial,
+  }) async {
+    final now = DateTime.now();
+    final base = (initial != null && initial.isAfter(now))
+        ? initial
+        : now.add(const Duration(days: 1));
+    final date = await showDatePicker(
+      context: context,
+      initialDate: base,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 365 * 2)),
+    );
+    if (date == null || !context.mounted) return null;
+
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(base),
+    );
+    if (time == null) return null;
+
+    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
+  }
+
+  Future<void> _scheduleExpenseReminder({
+    required String id,
+    required String title,
+    required double amount,
+    required String category,
+    required DateTime reminderAt,
+  }) async {
+    await NotificationService.scheduleReminder(
+      idKey: 'expense_$id',
+      categoryKey: 'lifesync_bills',
+      title: category == 'Bills' ? 'Bill Due Reminder' : 'Expense Reminder',
+      body: '$title (${_money.format(amount)})',
+      scheduledAt: reminderAt,
+      route: '/bills',
+      entityId: id,
+    );
+  }
+
   Future<void> _add() async {
     final title = TextEditingController();
     final amount = TextEditingController();
     String category = 'Food';
+    DateTime? reminderAt;
     const cats = [
       'Food',
       'Transport',
@@ -74,7 +119,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 ),
                 TextField(
                   controller: amount,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
                     labelText: 'Amount',
                     prefixText: '\$',
@@ -87,6 +133,34 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                       .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                       .toList(),
                   onChanged: (v) => setD(() => category = v ?? 'Other'),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          final picked =
+                              await _pickReminderDateTime(ctx, initial: reminderAt);
+                          if (picked != null) {
+                            setD(() => reminderAt = picked);
+                          }
+                        },
+                        icon: const Icon(Icons.notifications_outlined),
+                        label: Text(
+                          reminderAt == null
+                              ? 'Set reminder'
+                              : DateFormat('MMM d, h:mm a').format(reminderAt!),
+                        ),
+                      ),
+                    ),
+                    if (reminderAt != null)
+                      IconButton(
+                        tooltip: 'Clear reminder',
+                        onPressed: () => setD(() => reminderAt = null),
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -118,7 +192,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     }
 
     try {
-      await ApiService.request(
+      final created = await ApiService.request(
         '/expenses',
         method: 'POST',
         body: {
@@ -127,6 +201,15 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           'category': category,
         },
       );
+      if (reminderAt != null && created is Map && created['id'] != null) {
+        await _scheduleExpenseReminder(
+          id: created['id'].toString(),
+          title: titleText,
+          amount: parsed,
+          category: category,
+          reminderAt: reminderAt!,
+        );
+      }
       if (!mounted) return;
       await _load();
     } catch (e) {
@@ -134,8 +217,33 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     }
   }
 
+  Future<void> _editReminder(Map<String, dynamic> item) async {
+    final value = double.tryParse(item['amount']?.toString() ?? '0') ?? 0;
+    final category = item['category']?.toString() ?? 'Other';
+    final title = item['title']?.toString() ?? 'Expense';
+    final id = item['id'].toString();
+
+    final picked = await _pickReminderDateTime(context);
+    if (picked == null) return;
+
+    await _scheduleExpenseReminder(
+      id: id,
+      title: title,
+      amount: value,
+      category: category,
+      reminderAt: picked,
+    );
+    if (mounted) {
+      showMessage(
+        context,
+        'Reminder set for ${DateFormat('MMM d, h:mm a').format(picked)}.',
+      );
+    }
+  }
+
   Future<void> _delete(Map<dynamic, dynamic> item) async {
     try {
+      await NotificationService.cancel('expense_${item['id']}');
       await ApiService.request('/expenses/${item['id']}', method: 'DELETE');
       if (!mounted) return;
       await _load();
@@ -230,6 +338,14 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                                     _money.format(value),
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Set reminder',
+                                    onPressed: () => _editReminder(item),
+                                    icon: const Icon(
+                                      Icons.notifications_outlined,
+                                      size: 20,
                                     ),
                                   ),
                                   IconButton(
