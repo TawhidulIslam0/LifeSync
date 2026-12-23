@@ -11,8 +11,25 @@ class TasksScreen extends StatefulWidget {
 }
 
 class _TasksScreenState extends State<TasksScreen> {
-  List<Map<String, dynamic>> _items = [];
+  List> _items = [];
   bool _loading = true;
+
+  static const _weekdayLabels = [
+    (0, 'Sun'),
+    (1, 'Mon'),
+    (2, 'Tue'),
+    (3, 'Wed'),
+    (4, 'Thu'),
+    (5, 'Fri'),
+    (6, 'Sat'),
+  ];
+
+  int? _parseNullableInt(dynamic value) {
+    if (value == null) return null;
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value.toString());
+  }
 
   String _formatDateShort(dynamic raw, {String fallback = 'No due date'}) {
     final s = raw?.toString() ?? '';
@@ -26,7 +43,7 @@ class _TasksScreenState extends State<TasksScreen> {
       if (!mounted) return;
       _items = res is List
           ? res
-              .whereType<Map>()
+              .whereType()
               .map((e) => Map<String, dynamic>.from(e))
               .toList()
           : [];
@@ -52,7 +69,10 @@ class _TasksScreenState extends State<TasksScreen> {
       return;
     }
     final reminderRaw = task['reminder_at']?.toString();
-    if (reminderRaw == null || reminderRaw.isEmpty) return;
+    if (reminderRaw == null || reminderRaw.isEmpty) {
+      await NotificationService.cancel(key);
+      return;
+    }
     final dt = DateTime.tryParse(reminderRaw)?.toLocal();
     if (dt == null) return;
     final dueStr = _formatDateShort(task['due_date'], fallback: '');
@@ -67,28 +87,89 @@ class _TasksScreenState extends State<TasksScreen> {
     );
   }
 
-  Future<void> _add() async {
-    final title = TextEditingController();
-    String priority = 'normal';
-    String frequency = 'none';
-    int customInterval = 1;
-    DateTime? due;
-    DateTime? endDate;
-    int? reminderMinutesBefore = 30;
+  String _describeRule(Map<String, dynamic>? rule) {
+    if (rule == null) return '';
+    final freq = rule['frequency']?.toString() ?? 'custom';
+    switch (freq) {
+      case 'daily':
+        return 'Daily';
+      case 'weekdays':
+        return 'Weekdays';
+      case 'weekly':
+        return 'Weekly';
+      case 'biweekly':
+        return 'Every 2 wks';
+      case 'monthly':
+        return 'Monthly';
+      case 'yearly':
+        return 'Yearly';
+      default:
+        final interval = rule['interval'] ?? 1;
+        final unit = rule['unit'] ?? 'days';
+        return 'Every $interval $unit';
+    }
+  }
+
+  Future<void> _openTaskEditor({Map<String, dynamic>? existing}) async {
+    final isEdit = existing != null;
+    final existingRule = existing?['recurrence_rule'] is Map
+        ? Map<String, dynamic>.from(existing['recurrence_rule'] as Map)
+        : null;
+
+    final title =
+        TextEditingController(text: existing?['title']?.toString() ?? '');
+    String priority = existing?['priority']?.toString() ?? 'normal';
+    String frequency = existingRule == null
+        ? 'none'
+        : (existingRule['frequency']?.toString() ?? 'custom');
+    int customInterval = _parseNullableInt(existingRule?['interval']) ?? 1;
+    String customUnit = existingRule?['unit']?.toString() ?? 'days';
+    final selectedDays = <int>{
+      if (existingRule?['days_of_week'] is List)
+        ...(existingRule!['days_of_week'] as List)
+            .map(_parseNullableInt)
+            .whereType<int>(),
+    };
+
+    DateTime? due = existing?['due_date'] != null
+        ? DateTime.tryParse(existing['due_date'].toString())
+        : null;
+    DateTime? endDate = existingRule?['end_date'] != null
+        ? DateTime.tryParse(existingRule['end_date'].toString())
+        : null;
+
+    int? reminderMinutesBefore = existing != null
+        ? _parseNullableInt(existing['reminder_minutes_before'])
+        : 30;
+    TimeOfDay reminderTime = const TimeOfDay(hour: 9, minute: 0);
+    if (existing?['reminder_at'] != null) {
+      final parsedReminder =
+          DateTime.tryParse(existing['reminder_at'].toString())?.toLocal();
+      if (parsedReminder != null && due != null) {
+        final baseAtDue = parsedReminder.add(
+          Duration(minutes: reminderMinutesBefore ?? 0),
+        );
+        reminderTime = TimeOfDay.fromDateTime(baseAtDue);
+      }
+    }
+
+    bool updateFutureRule = true;
 
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialog) => AlertDialog(
-          title: const Text('New task'),
+          title: Text(isEdit ? 'Edit task' : 'New task'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TextField(
                   controller: title,
-                  autofocus: true,
-                  decoration: const InputDecoration(labelText: 'What needs doing?'),
+                  autofocus: !isEdit,
+                  decoration:
+                      const InputDecoration(labelText: 'What needs doing?'),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
@@ -106,61 +187,144 @@ class _TasksScreenState extends State<TasksScreen> {
                   initialValue: frequency,
                   decoration: const InputDecoration(labelText: 'Repeat'),
                   items: const [
-                    DropdownMenuItem(value: 'none', child: Text('Does not repeat')),
+                    DropdownMenuItem(
+                        value: 'none', child: Text('Does not repeat')),
                     DropdownMenuItem(value: 'daily', child: Text('Every day')),
-                    DropdownMenuItem(value: 'weekdays', child: Text('Every weekday')),
+                    DropdownMenuItem(
+                        value: 'weekdays', child: Text('Every weekday')),
                     DropdownMenuItem(value: 'weekly', child: Text('Every week')),
-                    DropdownMenuItem(value: 'biweekly', child: Text('Every two weeks')),
-                    DropdownMenuItem(value: 'monthly', child: Text('Every month')),
+                    DropdownMenuItem(
+                      value: 'biweekly',
+                      child: Text('Every two weeks'),
+                    ),
+                    DropdownMenuItem(
+                        value: 'monthly', child: Text('Every month')),
                     DropdownMenuItem(value: 'yearly', child: Text('Every year')),
-                    DropdownMenuItem(value: 'custom', child: Text('Custom days')),
+                    DropdownMenuItem(value: 'custom', child: Text('Custom')),
                   ],
                   onChanged: (v) => setDialog(() => frequency = v ?? 'none'),
                 ),
                 if (frequency == 'custom') ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 84,
+                        child: TextFormField(
+                          initialValue: customInterval.toString(),
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Every'),
+                          onChanged: (v) {
+                            final n = int.tryParse(v.trim());
+                            if (n != null && n >= 1 && n <= 365) {
+                              customInterval = n;
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: customUnit,
+                          decoration: const InputDecoration(labelText: 'Unit'),
+                          items: const [
+                            DropdownMenuItem(value: 'days', child: Text('Days')),
+                            DropdownMenuItem(
+                                value: 'weeks', child: Text('Weeks')),
+                            DropdownMenuItem(
+                                value: 'months', child: Text('Months')),
+                            DropdownMenuItem(
+                                value: 'years', child: Text('Years')),
+                          ],
+                          onChanged: (v) =>
+                              setDialog(() => customUnit = v ?? 'days'),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
-                  DropdownButtonFormField<int>(
-                    initialValue: customInterval,
-                    decoration: const InputDecoration(labelText: 'Repeat every N days'),
-                    items: [2, 3, 4, 5, 10, 14, 21, 30]
-                        .map((d) => DropdownMenuItem(value: d, child: Text('Every $d days')))
-                        .toList(),
-                    onChanged: (v) => setDialog(() => customInterval = v ?? 1),
+                  Wrap(
+                    spacing: 4,
+                    children: _weekdayLabels.map((d) {
+                      final active = selectedDays.contains(d.$1);
+                      return FilterChip(
+                        label: Text(d.$2),
+                        selected: active,
+                        onSelected: (sel) => setDialog(() {
+                          if (sel) {
+                            selectedDays.add(d.$1);
+                          } else {
+                            selectedDays.remove(d.$1);
+                          }
+                        }),
+                      );
+                    }).toList(),
                   ),
                 ],
-                TextButton.icon(
-                  onPressed: () async {
-                    final d = await showDatePicker(
-                      context: ctx,
-                      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-                      lastDate: DateTime.now().add(const Duration(days: 3650)),
-                      initialDate: due ?? DateTime.now(),
-                    );
-                    if (d != null) setDialog(() => due = d);
-                  },
-                  icon: const Icon(Icons.calendar_month),
-                  label: Text(
-                    due == null ? 'Add due date' : DateFormat.yMMMd().format(due!),
-                  ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          final d = await showDatePicker(
+                            context: ctx,
+                            firstDate: DateTime.now()
+                                .subtract(const Duration(days: 365)),
+                            lastDate:
+                                DateTime.now().add(const Duration(days: 3650)),
+                            initialDate: due ?? DateTime.now(),
+                          );
+                          if (d != null) setDialog(() => due = d);
+                        },
+                        icon: const Icon(Icons.calendar_month),
+                        label: Text(
+                          due == null
+                              ? 'Add due date'
+                              : DateFormat.yMMMd().format(due!),
+                        ),
+                      ),
+                    ),
+                    if (due != null)
+                      IconButton(
+                        tooltip: 'Clear due date',
+                        onPressed: () => setDialog(() => due = null),
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+                  ],
                 ),
                 if (frequency != 'none')
-                  TextButton.icon(
-                    onPressed: () async {
-                      final d = await showDatePicker(
-                        context: ctx,
-                        firstDate: due ?? DateTime.now(),
-                        lastDate: DateTime.now().add(const Duration(days: 3650)),
-                        initialDate: endDate ??
-                            (due ?? DateTime.now()).add(const Duration(days: 30)),
-                      );
-                      if (d != null) setDialog(() => endDate = d);
-                    },
-                    icon: const Icon(Icons.event_busy),
-                    label: Text(
-                      endDate == null
-                          ? 'End date (optional)'
-                          : 'Ends ${DateFormat.yMMMd().format(endDate!)}',
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextButton.icon(
+                          onPressed: () async {
+                            final d = await showDatePicker(
+                              context: ctx,
+                              firstDate: due ?? DateTime.now(),
+                              lastDate: DateTime.now()
+                                  .add(const Duration(days: 3650)),
+                              initialDate: endDate ??
+                                  (due ?? DateTime.now())
+                                      .add(const Duration(days: 30)),
+                            );
+                            if (d != null) setDialog(() => endDate = d);
+                          },
+                          icon: const Icon(Icons.event_busy),
+                          label: Text(
+                            endDate == null
+                                ? 'End date (optional)'
+                                : 'Ends ${DateFormat.yMMMd().format(endDate!)}',
+                          ),
+                        ),
+                      ),
+                      if (endDate != null)
+                        IconButton(
+                          tooltip: 'Clear end date',
+                          onPressed: () => setDialog(() => endDate = null),
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                    ],
                   ),
                 DropdownButtonFormField<int?>(
                   initialValue: reminderMinutesBefore,
@@ -168,11 +332,36 @@ class _TasksScreenState extends State<TasksScreen> {
                   items: const [
                     DropdownMenuItem(value: null, child: Text('None')),
                     DropdownMenuItem(value: 0, child: Text('At due time')),
+                    DropdownMenuItem(value: 15, child: Text('15 min before')),
                     DropdownMenuItem(value: 30, child: Text('30 min before')),
+                    DropdownMenuItem(value: 60, child: Text('1 hour before')),
                     DropdownMenuItem(value: 1440, child: Text('1 day before')),
                   ],
                   onChanged: (v) => setDialog(() => reminderMinutesBefore = v),
                 ),
+                if (due != null && reminderMinutesBefore != null)
+                  TextButton.icon(
+                    onPressed: () async {
+                      final picked = await showTimePicker(
+                        context: ctx,
+                        initialTime: reminderTime,
+                      );
+                      if (picked != null) {
+                        setDialog(() => reminderTime = picked);
+                      }
+                    },
+                    icon: const Icon(Icons.access_time),
+                    label: Text('Due time: ${reminderTime.format(ctx)}'),
+                  ),
+                if (isEdit && existingRule != null)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Keep schedule active'),
+                    value: updateFutureRule && frequency != 'none',
+                    onChanged: frequency == 'none'
+                        ? null
+                        : (v) => setDialog(() => updateFutureRule = v),
+                  ),
               ],
             ),
           ),
@@ -183,7 +372,7 @@ class _TasksScreenState extends State<TasksScreen> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Add task'),
+              child: Text(isEdit ? 'Save' : 'Add task'),
             ),
           ],
         ),
@@ -195,33 +384,60 @@ class _TasksScreenState extends State<TasksScreen> {
     if (ok != true || taskTitle.isEmpty) return;
 
     final dueIso = due == null ? null : DateFormat('yyyy-MM-dd').format(due!);
-    final endIso = endDate == null ? null : DateFormat('yyyy-MM-dd').format(endDate!);
+    final endIso =
+        endDate == null ? null : DateFormat('yyyy-MM-dd').format(endDate!);
     final rule = frequency == 'none'
         ? null
         : {
             'enabled': true,
             'frequency': frequency,
-            if (frequency == 'custom') ...{'interval': customInterval, 'unit': 'days'},
+            if (frequency == 'custom') ...{
+              'interval': customInterval,
+              'unit': customUnit,
+              if (selectedDays.isNotEmpty)
+                'days_of_week': (selectedDays.toList()..sort()),
+            },
             if (dueIso != null) 'start_date': dueIso,
             if (endIso != null) 'end_date': endIso,
           };
 
     DateTime? reminderAt;
     if (due != null && reminderMinutesBefore != null) {
-      reminderAt = DateTime(due!.year, due!.month, due!.day, 9, 0)
-          .subtract(Duration(minutes: reminderMinutesBefore!));
+      reminderAt = DateTime(
+        due!.year,
+        due!.month,
+        due!.day,
+        reminderTime.hour,
+        reminderTime.minute,
+      ).subtract(Duration(minutes: reminderMinutesBefore!));
     }
 
     try {
-      final created = await ApiService.createTask({
-        'title': taskTitle,
-        'priority': priority,
-        'due_date': dueIso,
-        'recurrence_rule': rule,
-        'reminder_minutes_before': reminderMinutesBefore,
-        'reminder_at': reminderAt?.toUtc().toIso8601String(),
-      });
-      await _syncTaskNotification(created);
+      if (!isEdit) {
+        final created = await ApiService.createTask({
+          'title': taskTitle,
+          'priority': priority,
+          'due_date': dueIso,
+          'recurrence_rule': rule,
+          'reminder_minutes_before': reminderMinutesBefore,
+          'reminder_at': reminderAt?.toUtc().toIso8601String(),
+        });
+        await _syncTaskNotification(created);
+      } else {
+        final (updated, _) = await ApiService.patchTask(
+          existing['id'].toString(),
+          {
+            'title': taskTitle,
+            'priority': priority,
+            'due_date': dueIso,
+            'recurrence_rule': rule,
+            'recurrence_active': rule != null && updateFutureRule,
+            'reminder_minutes_before': reminderMinutesBefore,
+            'reminder_at': reminderAt?.toUtc().toIso8601String(),
+          },
+        );
+        await _syncTaskNotification(updated);
+      }
       if (!mounted) return;
       await _load();
     } catch (e) {
@@ -253,12 +469,13 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Future<void> _cancelRecurrence(Map<String, dynamic> item) async {
     try {
-      await ApiService.patchTask(
-        item['id'].toString(),
-        {'recurrence_active': false, 'recurrence_rule': null},
+      await ApiService.request(
+        '/tasks/${item['id']}/cancel-recurrence',
+        method: 'POST',
       );
       if (!mounted) return;
       await _load();
+      if (mounted) showMessage(context, 'Recurring schedule stopped.');
     } catch (e) {
       if (mounted) showMessage(context, e.toString());
     }
@@ -279,7 +496,7 @@ class _TasksScreenState extends State<TasksScreen> {
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Colors.transparent,
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: _add,
+          onPressed: () => _openTaskEditor(),
           icon: const Icon(Icons.add),
           label: const Text('Add task'),
         ),
@@ -293,7 +510,8 @@ class _TasksScreenState extends State<TasksScreen> {
                           EmptyState(
                             icon: Icons.checklist_rounded,
                             title: 'Your list is clear',
-                            subtitle: 'Add your first task and make today easier.',
+                            subtitle:
+                                'Add your first task and make today easier.',
                           ),
                         ],
                       )
@@ -307,14 +525,21 @@ class _TasksScreenState extends State<TasksScreen> {
                           const SizedBox(height: 10),
                           ..._items.map((item) {
                             final done = item['completed'] == true;
+                            final ruleMap = item['recurrence_rule'] is Map
+                                ? Map<String, dynamic>.from(
+                                    item['recurrence_rule'] as Map,
+                                  )
+                                : null;
                             final isRecurring =
                                 item['recurrence_active'] == true &&
-                                    item['recurrence_rule'] != null;
+                                    ruleMap != null;
                             final dueStr = _formatDateShort(item['due_date']);
+                            final ruleLabel = _describeRule(ruleMap);
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 8),
                               child: Card(
                                 child: ListTile(
+                                  onTap: () => _openTaskEditor(existing: item),
                                   leading: Checkbox(
                                     value: done,
                                     onChanged: (v) => _toggle(item, v ?? false),
@@ -331,7 +556,7 @@ class _TasksScreenState extends State<TasksScreen> {
                                   subtitle: Text(
                                     '${(item['priority'] ?? 'normal').toString().toUpperCase()} · '
                                     '$dueStr'
-                                    '${isRecurring ? ' · Recurring' : ''}',
+                                    '${isRecurring ? ' · $ruleLabel' : ''}',
                                   ),
                                   trailing: Row(
                                     mainAxisSize: MainAxisSize.min,
