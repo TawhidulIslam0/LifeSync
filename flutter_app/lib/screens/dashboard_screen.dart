@@ -25,9 +25,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     setState(() => _loading = true);
     try {
       final results = await Future.wait<dynamic>([
-        ApiService.request('/tasks'),
-        ApiService.request('/habits'),
-        ApiService.request('/expenses/summary'),
+        ApiService.request('/tasks', extraHeaders: {}),
+        ApiService.request('/habits', extraHeaders: {}),
+        ApiService.request('/expenses/summary', extraHeaders: {}),
       ]);
       if (!mounted) return;
       _tasks = results[0] is List ? List<dynamic>.from(results[0] as List) : [];
