@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../services/api_service.dart';
 import '../services/notification_service.dart';
+import '../services/offline_repository.dart';
 import '../widgets/common.dart';
+import '../widgets/sync_badge.dart';
 
 class TasksScreen extends StatefulWidget {
   const TasksScreen({super.key});
@@ -31,6 +32,18 @@ class _TasksScreenState extends State<TasksScreen> {
     return int.tryParse(value.toString());
   }
 
+  String _recordId(Map<String, dynamic> item) {
+    return item['_server_id']?.toString() ??
+        item['id']?.toString() ??
+        item['_local_id']?.toString() ??
+        '';
+  }
+
+  // The local id never changes after syncing, so reminders can be cancelled.
+  String _notificationKey(Map<String, dynamic> item) {
+    return 'task_${item['_local_id'] ?? item['id']}';
+  }
+
   String _formatDateShort(dynamic raw, {String fallback = 'No due date'}) {
     final s = raw?.toString() ?? '';
     if (s.isEmpty) return fallback;
@@ -39,14 +52,7 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Future<void> _load() async {
     try {
-      final res = await ApiService.request('/tasks', extraHeaders: {});
-      if (!mounted) return;
-      _items = res is List
-          ? res
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList()
-          : [];
+      _items = await OfflineRepository.list('tasks', '/tasks');
     } catch (e) {
       if (mounted) showMessage(context, e.toString());
     } finally {
@@ -61,9 +67,9 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   Future<void> _syncTaskNotification(Map<String, dynamic> task) async {
-    final id = task['id']?.toString();
-    if (id == null) return;
-    final key = 'task_$id';
+    final id = _recordId(task);
+    if (id.isEmpty) return;
+    final key = _notificationKey(task);
     if (task['completed'] == true) {
       await NotificationService.cancel(key);
       return;
@@ -417,32 +423,31 @@ class _TasksScreenState extends State<TasksScreen> {
       ).subtract(Duration(minutes: reminderMinutesBefore!));
     }
 
+    final payload = <String, dynamic>{
+      'title': taskTitle,
+      'priority': priority,
+      'completed': existing?['completed'] == true,
+      'due_date': dueIso,
+      'recurrence_rule': rule,
+      'recurrence_active': rule != null && updateFutureRule,
+      'reminder_minutes_before': reminderMinutesBefore,
+      'reminder_at': reminderAt?.toUtc().toIso8601String(),
+    };
+
     try {
-      if (!isEdit) {
-        final created = await ApiService.createTask({
-          'title': taskTitle,
-          'priority': priority,
-          'due_date': dueIso,
-          'recurrence_rule': rule,
-          'reminder_minutes_before': reminderMinutesBefore,
-          'reminder_at': reminderAt?.toUtc().toIso8601String(),
-        });
-        await _syncTaskNotification(created);
-      } else {
-        final (updated, _) = await ApiService.patchTask(
-          existing['id'].toString(),
-          {
-            'title': taskTitle,
-            'priority': priority,
-            'due_date': dueIso,
-            'recurrence_rule': rule,
-            'recurrence_active': rule != null && updateFutureRule,
-            'reminder_minutes_before': reminderMinutesBefore,
-            'reminder_at': reminderAt?.toUtc().toIso8601String(),
-          },
-        );
-        await _syncTaskNotification(updated);
-      }
+      final saved = !isEdit
+          ? await OfflineRepository.create(
+              domain: 'tasks',
+              endpoint: '/tasks',
+              payload: payload,
+            )
+          : await OfflineRepository.patch(
+              domain: 'tasks',
+              basePath: '/tasks',
+              id: _recordId(existing),
+              changes: payload,
+            );
+      await _syncTaskNotification(saved);
       if (!mounted) return;
       await _load();
     } catch (e) {
@@ -452,19 +457,13 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Future<void> _toggle(Map<String, dynamic> item, bool value) async {
     try {
-      final (task, next) = await ApiService.patchTask(
-        item['id'].toString(),
-        {'completed': value},
+      final saved = await OfflineRepository.patch(
+        domain: 'tasks',
+        basePath: '/tasks',
+        id: _recordId(item),
+        changes: {'completed': value},
       );
-      await _syncTaskNotification(task);
-      if (next != null) {
-        await _syncTaskNotification(next);
-        if (mounted) {
-          final nextDate =
-              _formatDateShort(next['due_date'], fallback: 'next date');
-          showMessage(context, 'Next occurrence scheduled for $nextDate.');
-        }
-      }
+      await _syncTaskNotification(saved);
       if (!mounted) return;
       await _load();
     } catch (e) {
@@ -474,9 +473,11 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Future<void> _cancelRecurrence(Map<String, dynamic> item) async {
     try {
-      await ApiService.request(
-        '/tasks/${item['id']}/cancel-recurrence',
-        method: 'POST', extraHeaders: {},
+      await OfflineRepository.patch(
+        domain: 'tasks',
+        basePath: '/tasks',
+        id: _recordId(item),
+        changes: {'recurrence_active': false, 'recurrence_rule': null},
       );
       if (!mounted) return;
       await _load();
@@ -488,8 +489,12 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Future<void> _delete(Map<String, dynamic> item) async {
     try {
-      await NotificationService.cancel('task_${item['id']}');
-      await ApiService.request('/tasks/${item['id']}', method: 'DELETE', extraHeaders: {});
+      await NotificationService.cancel(_notificationKey(item));
+      await OfflineRepository.delete(
+        domain: 'tasks',
+        basePath: '/tasks',
+        id: _recordId(item),
+      );
       if (!mounted) return;
       await _load();
     } catch (e) {
@@ -549,14 +554,23 @@ class _TasksScreenState extends State<TasksScreen> {
                                     value: done,
                                     onChanged: (v) => _toggle(item, v ?? false),
                                   ),
-                                  title: Text(
-                                    item['title']?.toString() ?? '',
-                                    style: TextStyle(
-                                      decoration: done
-                                          ? TextDecoration.lineThrough
-                                          : null,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                  title: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          item['title']?.toString() ?? '',
+                                          style: TextStyle(
+                                            decoration: done
+                                                ? TextDecoration.lineThrough
+                                                : null,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      SyncRecordBadge(
+                                        status: item['_sync_status']?.toString(),
+                                      ),
+                                    ],
                                   ),
                                   subtitle: Text(
                                     '${(item['priority'] ?? 'normal').toString().toUpperCase()} · '
