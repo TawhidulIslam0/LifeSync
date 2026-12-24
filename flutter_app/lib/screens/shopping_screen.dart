@@ -16,7 +16,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
 
   Future<void> _load() async {
     try {
-      final res = await ApiService.request('/shopping');
+      final res = await ApiService.request('/shopping', extraHeaders: {});
       if (!mounted) return;
       _items = res is List ? List<dynamic>.from(res) : [];
     } catch (e) {
@@ -157,7 +157,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
       final created = await ApiService.request(
         '/shopping',
         method: 'POST',
-        body: {'name': itemName, 'quantity': itemQty},
+        body: {'name': itemName, 'quantity': itemQty}, extraHeaders: {},
       );
       if (reminderAt != null && created is Map && created['id'] != null) {
         await _scheduleShoppingReminder(
@@ -204,7 +204,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
       await ApiService.request(
         '/shopping/${item['id']}',
         method: 'PATCH',
-        body: {'checked': value},
+        body: {'checked': value}, extraHeaders: {},
       );
       if (!mounted) return;
       await _load();
@@ -216,7 +216,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
   Future<void> _delete(Map<dynamic, dynamic> item) async {
     try {
       await NotificationService.cancel('shopping_${item['id']}');
-      await ApiService.request('/shopping/${item['id']}', method: 'DELETE');
+      await ApiService.request('/shopping/${item['id']}', method: 'DELETE', extraHeaders: {});
       if (!mounted) return;
       await _load();
     } catch (e) {
