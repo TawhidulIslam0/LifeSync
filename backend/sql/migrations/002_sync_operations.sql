@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS sync_operations (
   op_id TEXT NOT NULL,
   method TEXT NOT NULL,
   path TEXT NOT NULL,
+  request_hash TEXT,
   status_code INTEGER NOT NULL DEFAULT 200,
   response_json JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
