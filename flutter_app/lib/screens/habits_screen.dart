@@ -25,7 +25,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
 
   Future<void> _load() async {
     try {
-      final res = await ApiService.request('/habits');
+      final res = await ApiService.request('/habits', extraHeaders: {});
       if (!mounted) return;
       _items = res is List ? List<dynamic>.from(res) : [];
     } catch (e) {
@@ -183,7 +183,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
       final created = await ApiService.request(
         '/habits',
         method: 'POST',
-        body: {'name': habitName, 'target_per_week': target},
+        body: {'name': habitName, 'target_per_week': target}, extraHeaders: {},
       );
       if (created is Map && created['id'] != null) {
         await _scheduleHabitReminder(
@@ -288,7 +288,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
 
   Future<void> _check(Map<dynamic, dynamic> item) async {
     try {
-      await ApiService.request('/habits/${item['id']}/check-in', method: 'POST');
+      await ApiService.request('/habits/${item['id']}/check-in', method: 'POST', extraHeaders: {});
       if (!mounted) return;
       await _load();
       if (mounted) showMessage(context, 'Habit checked in. Nice work!');
@@ -300,7 +300,7 @@ class _HabitsScreenState extends State<HabitsScreen> {
   Future<void> _delete(Map<dynamic, dynamic> item) async {
     try {
       await NotificationService.cancel('habit_${item['id']}');
-      await ApiService.request('/habits/${item['id']}', method: 'DELETE');
+      await ApiService.request('/habits/${item['id']}', method: 'DELETE', extraHeaders: {});
       if (!mounted) return;
       await _load();
     } catch (e) {
