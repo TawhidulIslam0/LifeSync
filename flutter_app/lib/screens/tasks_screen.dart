@@ -11,7 +11,7 @@ class TasksScreen extends StatefulWidget {
 }
 
 class _TasksScreenState extends State<TasksScreen> {
-  List> _items = [];
+  List<Map<String, dynamic>> _items = [];
   bool _loading = true;
 
   static const _weekdayLabels = [
@@ -39,11 +39,11 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Future<void> _load() async {
     try {
-      final res = await ApiService.request('/tasks');
+      final res = await ApiService.request('/tasks', extraHeaders: {});
       if (!mounted) return;
       _items = res is List
           ? res
-              .whereType()
+              .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
               .toList()
           : [];
@@ -112,9 +112,10 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Future<void> _openTaskEditor({Map<String, dynamic>? existing}) async {
     final isEdit = existing != null;
-    final existingRule = existing?['recurrence_rule'] is Map
-        ? Map<String, dynamic>.from(existing['recurrence_rule'] as Map)
-        : null;
+    // Read nullable values into locals so Dart can type-promote them.
+    final rawRule = existing?['recurrence_rule'];
+    final existingRule =
+        rawRule is Map ? Map<String, dynamic>.from(rawRule) : null;
 
     final title =
         TextEditingController(text: existing?['title']?.toString() ?? '');
@@ -124,27 +125,26 @@ class _TasksScreenState extends State<TasksScreen> {
         : (existingRule['frequency']?.toString() ?? 'custom');
     int customInterval = _parseNullableInt(existingRule?['interval']) ?? 1;
     String customUnit = existingRule?['unit']?.toString() ?? 'days';
+    final rawDays = existingRule?['days_of_week'];
     final selectedDays = <int>{
-      if (existingRule?['days_of_week'] is List)
-        ...(existingRule!['days_of_week'] as List)
-            .map(_parseNullableInt)
-            .whereType<int>(),
+      if (rawDays is List) ...rawDays.map(_parseNullableInt).whereType<int>(),
     };
 
-    DateTime? due = existing?['due_date'] != null
-        ? DateTime.tryParse(existing['due_date'].toString())
-        : null;
-    DateTime? endDate = existingRule?['end_date'] != null
-        ? DateTime.tryParse(existingRule['end_date'].toString())
-        : null;
+    final rawDue = existing?['due_date'];
+    DateTime? due =
+        rawDue != null ? DateTime.tryParse(rawDue.toString()) : null;
+    final rawEnd = existingRule?['end_date'];
+    DateTime? endDate =
+        rawEnd != null ? DateTime.tryParse(rawEnd.toString()) : null;
 
     int? reminderMinutesBefore = existing != null
         ? _parseNullableInt(existing['reminder_minutes_before'])
         : 30;
     TimeOfDay reminderTime = const TimeOfDay(hour: 9, minute: 0);
-    if (existing?['reminder_at'] != null) {
+    final rawReminder = existing?['reminder_at'];
+    if (rawReminder != null) {
       final parsedReminder =
-          DateTime.tryParse(existing['reminder_at'].toString())?.toLocal();
+          DateTime.tryParse(rawReminder.toString())?.toLocal();
       if (parsedReminder != null && due != null) {
         final baseAtDue = parsedReminder.add(
           Duration(minutes: reminderMinutesBefore ?? 0),
@@ -267,13 +267,15 @@ class _TasksScreenState extends State<TasksScreen> {
                     Expanded(
                       child: TextButton.icon(
                         onPressed: () async {
+                          final now = DateTime.now();
+                          var first = now.subtract(const Duration(days: 365));
+                          // The picker crashes if initialDate < firstDate.
+                          if (due != null && due!.isBefore(first)) first = due!;
                           final d = await showDatePicker(
                             context: ctx,
-                            firstDate: DateTime.now()
-                                .subtract(const Duration(days: 365)),
-                            lastDate:
-                                DateTime.now().add(const Duration(days: 3650)),
-                            initialDate: due ?? DateTime.now(),
+                            firstDate: first,
+                            lastDate: now.add(const Duration(days: 3650)),
+                            initialDate: due ?? now,
                           );
                           if (d != null) setDialog(() => due = d);
                         },
@@ -299,14 +301,16 @@ class _TasksScreenState extends State<TasksScreen> {
                       Expanded(
                         child: TextButton.icon(
                           onPressed: () async {
+                            final first = due ?? DateTime.now();
+                            var initial = endDate ??
+                                first.add(const Duration(days: 30));
+                            if (initial.isBefore(first)) initial = first;
                             final d = await showDatePicker(
                               context: ctx,
-                              firstDate: due ?? DateTime.now(),
+                              firstDate: first,
                               lastDate: DateTime.now()
                                   .add(const Duration(days: 3650)),
-                              initialDate: endDate ??
-                                  (due ?? DateTime.now())
-                                      .add(const Duration(days: 30)),
+                              initialDate: initial,
                             );
                             if (d != null) setDialog(() => endDate = d);
                           },
@@ -380,7 +384,8 @@ class _TasksScreenState extends State<TasksScreen> {
     );
 
     final taskTitle = title.text.trim();
-    title.dispose();
+    // Do not dispose immediately: the dialog is still animating closed.
+    Future.delayed(const Duration(milliseconds: 400), title.dispose);
     if (ok != true || taskTitle.isEmpty) return;
 
     final dueIso = due == null ? null : DateFormat('yyyy-MM-dd').format(due!);
@@ -471,7 +476,7 @@ class _TasksScreenState extends State<TasksScreen> {
     try {
       await ApiService.request(
         '/tasks/${item['id']}/cancel-recurrence',
-        method: 'POST',
+        method: 'POST', extraHeaders: {},
       );
       if (!mounted) return;
       await _load();
@@ -484,7 +489,7 @@ class _TasksScreenState extends State<TasksScreen> {
   Future<void> _delete(Map<String, dynamic> item) async {
     try {
       await NotificationService.cancel('task_${item['id']}');
-      await ApiService.request('/tasks/${item['id']}', method: 'DELETE');
+      await ApiService.request('/tasks/${item['id']}', method: 'DELETE', extraHeaders: {});
       if (!mounted) return;
       await _load();
     } catch (e) {
