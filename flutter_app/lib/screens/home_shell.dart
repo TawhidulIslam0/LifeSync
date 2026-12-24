@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import '../main.dart';
+import '../models/calendar_entry.dart';
 import '../services/api_service.dart';
+import '../services/calendar_export_service.dart';
+import '../services/calendar_service.dart';
 import '../services/notification_service.dart';
 import '../services/sync_service.dart';
 import 'auth_screen.dart';
+import 'calendar_screen.dart';
 import 'dashboard_screen.dart';
 import 'expenses_screen.dart';
 import 'habits_screen.dart';
@@ -20,19 +24,27 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  final CalendarService _calendarService = CalendarService();
 
-  static const _pages = [
-    DashboardScreen(),
-    TasksScreen(),
-    HabitsScreen(),
-    ExpensesScreen(),
-    ShoppingScreen(),
+  late final List<Widget> _pages = [
+    const DashboardScreen(),
+    const TasksScreen(),
+    const HabitsScreen(),
+    CalendarScreen(
+      calendarService: _calendarService,
+      onEditEntry: _handleEditCalendarEntry,
+      onExportEntry: (entry) =>
+          CalendarExportService.exportToDeviceCalendar(context, entry),
+    ),
+    const ExpensesScreen(),
+    const ShoppingScreen(),
   ];
 
   static const _titles = [
     'Today',
     'Tasks',
     'Habits',
+    'Calendar',
     'Money',
     'Shopping',
   ];
@@ -69,18 +81,56 @@ class _HomeShellState extends State<HomeShell> {
         case '/habits':
           _index = 2;
           break;
-        case '/bills':
-        case '/expenses':
+        case '/calendar':
           _index = 3;
           break;
-        case '/shopping':
+        case '/bills':
+        case '/expenses':
           _index = 4;
+          break;
+        case '/shopping':
+          _index = 5;
           break;
         default:
           _index = 0;
           break;
       }
     });
+  }
+
+  void _handleEditCalendarEntry(CalendarEntry entry) {
+    if (!mounted) return;
+    switch (entry.type) {
+      case CalendarEntryType.task:
+      case CalendarEntryType.recurringTask:
+        setState(() => _index = 1);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Open task "${entry.title}" (${entry.sourceId}) to edit.'),
+          ),
+        );
+        break;
+      case CalendarEntryType.habit:
+        setState(() => _index = 2);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Open habit "${entry.title}" to check in or edit.'),
+          ),
+        );
+        break;
+      case CalendarEntryType.reminder:
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => const NotificationSettingsScreen(),
+          ),
+        );
+        break;
+      case CalendarEntryType.event:
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Event: ${entry.title}')),
+        );
+        break;
+    }
   }
 
   Future<void> _onMenuSelected(String value) async {
@@ -282,6 +332,11 @@ class _HomeShellState extends State<HomeShell> {
             icon: Icon(Icons.flag_outlined),
             selectedIcon: Icon(Icons.flag),
             label: 'Habits',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.calendar_month_outlined),
+            selectedIcon: Icon(Icons.calendar_month),
+            label: 'Calendar',
           ),
           NavigationDestination(
             icon: Icon(Icons.account_balance_wallet_outlined),
