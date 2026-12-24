@@ -49,7 +49,7 @@ class ApiService {
     String path, {
     String method = 'GET',
     Map<String, dynamic>? body,
-    bool authenticated = true,
+    bool authenticated = true, required Map<String, String> extraHeaders,
   }) async {
     final uri = Uri.parse('${AppConfig.apiBaseUrl}$path');
     final headers = <String, String>{
@@ -120,7 +120,7 @@ class ApiService {
       '/auth/$mode',
       method: 'POST',
       body: body,
-      authenticated: false,
+      authenticated: false, extraHeaders: {},
     );
     final map = result is Map
         ? Map<String, dynamic>.from(result)
@@ -132,7 +132,7 @@ class ApiService {
   static Future<Map<String, dynamic>> createTask(
     Map<String, dynamic> body,
   ) async {
-    final res = await request('/tasks', method: 'POST', body: body);
+    final res = await request('/tasks', method: 'POST', body: body, extraHeaders: {});
     if (res is Map) {
       final map = Map<String, dynamic>.from(res);
       if (map['task'] is Map) {
@@ -147,7 +147,7 @@ class ApiService {
     String id,
     Map<String, dynamic> body,
   ) async {
-    final res = await request('/tasks/$id', method: 'PATCH', body: body);
+    final res = await request('/tasks/$id', method: 'PATCH', body: body, extraHeaders: {});
     if (res is Map) {
       final map = Map<String, dynamic>.from(res);
       final task = map['task'] is Map
