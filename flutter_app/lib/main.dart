@@ -3,6 +3,7 @@ import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 import 'services/api_service.dart';
 import 'services/notification_service.dart';
+import 'services/sync_service.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 final ValueNotifier<(String route, String? entityId)?> pendingNotificationRoute =
@@ -13,6 +14,10 @@ Future<void> main() async {
 
   try {
     await ApiService.restoreSession();
+  } catch (_) {}
+
+  try {
+    await SyncService.init();
   } catch (_) {}
 
   try {
