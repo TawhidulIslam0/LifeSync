@@ -1,28 +1,50 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../services/api_service.dart';
+
 import '../services/notification_service.dart';
+import '../services/offline_repository.dart';
 import '../widgets/common.dart';
+import '../widgets/sync_badge.dart';
 
 class ShoppingScreen extends StatefulWidget {
   const ShoppingScreen({super.key});
+
   @override
   State<ShoppingScreen> createState() => _ShoppingScreenState();
 }
 
 class _ShoppingScreenState extends State<ShoppingScreen> {
-  List<dynamic> _items = [];
+  List<Map<String, dynamic>> _items = [];
   bool _loading = true;
+
+  String _recordId(Map<String, dynamic> item) {
+    final serverId = item['_server_id']?.toString();
+    if (serverId != null && serverId.isNotEmpty) return serverId;
+
+    final id = item['id']?.toString();
+    if (id != null && id.isNotEmpty) return id;
+
+    return item['_local_id']?.toString() ?? '';
+  }
+
+  String _notificationKey(Map<String, dynamic> item) {
+    final stableId = item['_local_id'] ?? item['_server_id'] ?? item['id'];
+    return 'shopping_$stableId';
+  }
 
   Future<void> _load() async {
     try {
-      final res = await ApiService.request('/shopping', extraHeaders: {});
+      final rows = await OfflineRepository.list('shopping', '/shopping');
       if (!mounted) return;
-      _items = res is List ? List<dynamic>.from(res) : [];
+
+      setState(() {
+        _items = rows;
+        _loading = false;
+      });
     } catch (e) {
-      if (mounted) showMessage(context, e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      if (!mounted) return;
+      setState(() => _loading = false);
+      showMessage(context, e.toString());
     }
   }
 
@@ -37,15 +59,17 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
     DateTime? initial,
   }) async {
     final now = DateTime.now();
-    final base = (initial != null && initial.isAfter(now))
+    final base = initial != null && initial.isAfter(now)
         ? initial
         : now.add(const Duration(hours: 2));
+
     final date = await showDatePicker(
       context: context,
       initialDate: base,
-      firstDate: now,
+      firstDate: DateTime(now.year, now.month, now.day),
       lastDate: now.add(const Duration(days: 365)),
     );
+
     if (date == null || !context.mounted) return null;
 
     final time = await showTimePicker(
@@ -63,7 +87,10 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
     required String quantity,
     required DateTime reminderAt,
   }) async {
-    final body = quantity.isEmpty ? 'Pick up: $itemName' : 'Pick up: $itemName ($quantity)';
+    final body = quantity.isEmpty
+        ? 'Pick up: $itemName'
+        : 'Pick up: $itemName ($quantity)';
+
     await NotificationService.scheduleReminder(
       idKey: 'shopping_$id',
       categoryKey: 'lifesync_shopping',
@@ -76,69 +103,75 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
   }
 
   Future<void> _add() async {
-    final name = TextEditingController();
-    final quantity = TextEditingController();
+    final nameController = TextEditingController();
+    final quantityController = TextEditingController();
     DateTime? reminderAt;
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
           title: const Text('Add to shopping list'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: name,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Item'),
-              ),
-              TextField(
-                controller: quantity,
-                decoration: const InputDecoration(
-                  labelText: 'Quantity (optional)',
-                  hintText: 'e.g. 2 packs',
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(labelText: 'Item'),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextButton.icon(
-                      onPressed: () async {
-                        final picked = await _pickReminderDateTime(
-                          ctx,
-                          initial: reminderAt,
-                        );
-                        if (picked != null) {
-                          setD(() => reminderAt = picked);
-                        }
-                      },
-                      icon: const Icon(Icons.notifications_outlined),
-                      label: Text(
-                        reminderAt == null
-                            ? 'Set reminder'
-                            : DateFormat('MMM d, h:mm a').format(reminderAt!),
+                TextField(
+                  controller: quantityController,
+                  decoration: const InputDecoration(
+                    labelText: 'Quantity (optional)',
+                    hintText: 'e.g. 2 packs',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          final picked = await _pickReminderDateTime(
+                            dialogContext,
+                            initial: reminderAt,
+                          );
+                          if (picked != null) {
+                            setDialogState(() => reminderAt = picked);
+                          }
+                        },
+                        icon: const Icon(Icons.notifications_outlined),
+                        label: Text(
+                          reminderAt == null
+                              ? 'Set reminder'
+                              : DateFormat('MMM d, h:mm a')
+                                  .format(reminderAt!),
+                        ),
                       ),
                     ),
-                  ),
-                  if (reminderAt != null)
-                    IconButton(
-                      tooltip: 'Clear reminder',
-                      onPressed: () => setD(() => reminderAt = null),
-                      icon: const Icon(Icons.close, size: 18),
-                    ),
-                ],
-              ),
-            ],
+                    if (reminderAt != null)
+                      IconButton(
+                        tooltip: 'Clear reminder',
+                        onPressed: () {
+                          setDialogState(() => reminderAt = null);
+                        },
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
+              onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: () => Navigator.pop(dialogContext, true),
               child: const Text('Add'),
             ),
           ],
@@ -146,27 +179,41 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
       ),
     );
 
-    final itemName = name.text.trim();
-    final itemQty = quantity.text.trim();
-    name.dispose();
-    quantity.dispose();
+    final itemName = nameController.text.trim();
+    final itemQuantity = quantityController.text.trim();
 
-    if (ok != true || itemName.isEmpty) return;
+    Future.delayed(const Duration(milliseconds: 400), () {
+      nameController.dispose();
+      quantityController.dispose();
+    });
+
+    if (ok != true) return;
+    if (itemName.isEmpty) {
+      if (mounted) showMessage(context, 'Enter an item name.');
+      return;
+    }
 
     try {
-      final created = await ApiService.request(
-        '/shopping',
-        method: 'POST',
-        body: {'name': itemName, 'quantity': itemQty}, extraHeaders: {},
+      final created = await OfflineRepository.create(
+        domain: 'shopping',
+        endpoint: '/shopping',
+        payload: <String, dynamic>{
+          'name': itemName,
+          'quantity': itemQuantity,
+          'checked': false,
+        },
       );
-      if (reminderAt != null && created is Map && created['id'] != null) {
+
+      final id = _recordId(created);
+      if (reminderAt != null && id.isNotEmpty) {
         await _scheduleShoppingReminder(
-          id: created['id'].toString(),
+          id: id,
           itemName: itemName,
-          quantity: itemQty,
+          quantity: itemQuantity,
           reminderAt: reminderAt!,
         );
       }
+
       if (!mounted) return;
       await _load();
     } catch (e) {
@@ -175,37 +222,53 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
   }
 
   Future<void> _editReminder(Map<String, dynamic> item) async {
-    final id = item['id'].toString();
+    final id = _recordId(item);
+    if (id.isEmpty) {
+      showMessage(context, 'This item does not have a valid ID yet.');
+      return;
+    }
+
     final itemName = item['name']?.toString() ?? 'Item';
-    final itemQty = item['quantity']?.toString().trim() ?? '';
+    final itemQuantity = item['quantity']?.toString().trim() ?? '';
 
     final picked = await _pickReminderDateTime(context);
     if (picked == null) return;
 
-    await _scheduleShoppingReminder(
-      id: id,
-      itemName: itemName,
-      quantity: itemQty,
-      reminderAt: picked,
-    );
-    if (mounted) {
-      showMessage(
-        context,
-        'Reminder set for ${DateFormat('MMM d, h:mm a').format(picked)}.',
+    try {
+      await _scheduleShoppingReminder(
+        id: id,
+        itemName: itemName,
+        quantity: itemQuantity,
+        reminderAt: picked,
       );
+
+      if (mounted) {
+        showMessage(
+          context,
+          'Reminder set for ${DateFormat('MMM d, h:mm a').format(picked)}.',
+        );
+      }
+    } catch (e) {
+      if (mounted) showMessage(context, e.toString());
     }
   }
 
-  Future<void> _toggle(Map<dynamic, dynamic> item, bool value) async {
+  Future<void> _toggle(Map<String, dynamic> item, bool checked) async {
+    final id = _recordId(item);
+    if (id.isEmpty) return;
+
     try {
-      if (value) {
-        await NotificationService.cancel('shopping_${item['id']}');
-      }
-      await ApiService.request(
-        '/shopping/${item['id']}',
-        method: 'PATCH',
-        body: {'checked': value}, extraHeaders: {},
+      await OfflineRepository.patch(
+        domain: 'shopping',
+        basePath: '/shopping',
+        id: id,
+        changes: <String, dynamic>{'checked': checked},
       );
+
+      if (checked) {
+        await NotificationService.cancel(_notificationKey(item));
+      }
+
       if (!mounted) return;
       await _load();
     } catch (e) {
@@ -213,10 +276,18 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
     }
   }
 
-  Future<void> _delete(Map<dynamic, dynamic> item) async {
+  Future<void> _delete(Map<String, dynamic> item) async {
+    final id = _recordId(item);
+    if (id.isEmpty) return;
+
     try {
-      await NotificationService.cancel('shopping_${item['id']}');
-      await ApiService.request('/shopping/${item['id']}', method: 'DELETE', extraHeaders: {});
+      await OfflineRepository.delete(
+        domain: 'shopping',
+        basePath: '/shopping',
+        id: id,
+      );
+      await NotificationService.cancel(_notificationKey(item));
+
       if (!mounted) return;
       await _load();
     } catch (e) {
@@ -226,8 +297,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final maps = _items.whereType().toList();
-    final remaining = maps.where((e) => e['checked'] != true).length;
+    final remaining = _items.where((item) => item['checked'] != true).length;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -240,7 +310,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
           ? const LoadingView()
           : RefreshIndicator(
               onRefresh: _load,
-              child: maps.isEmpty
+              child: _items.isEmpty
                   ? ListView(
                       children: const [
                         EmptyState(
@@ -259,10 +329,10 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
                           style: TextStyle(color: Colors.blueGrey.shade600),
                         ),
                         const SizedBox(height: 10),
-                        ...maps.map((raw) {
-                          final item = Map<String, dynamic>.from(raw);
+                        ..._items.map((item) {
                           final checked = item['checked'] == true;
-                          final qty = item['quantity']?.toString().trim() ?? '';
+                          final quantity =
+                              item['quantity']?.toString().trim() ?? '';
 
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 6),
@@ -270,18 +340,30 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
                               child: ListTile(
                                 leading: Checkbox(
                                   value: checked,
-                                  onChanged: (v) => _toggle(item, v ?? false),
+                                  onChanged: (value) {
+                                    _toggle(item, value ?? false);
+                                  },
                                 ),
-                                title: Text(
-                                  item['name']?.toString() ?? '',
-                                  style: TextStyle(
-                                    decoration: checked
-                                        ? TextDecoration.lineThrough
-                                        : null,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                title: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        item['name']?.toString() ?? '',
+                                        style: TextStyle(
+                                          decoration: checked
+                                              ? TextDecoration.lineThrough
+                                              : null,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    SyncRecordBadge(
+                                      status: item['_sync_status']?.toString(),
+                                    ),
+                                  ],
                                 ),
-                                subtitle: qty.isEmpty ? null : Text(qty),
+                                subtitle:
+                                    quantity.isEmpty ? null : Text(quantity),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -295,6 +377,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
                                         ),
                                       ),
                                     IconButton(
+                                      tooltip: 'Delete item',
                                       onPressed: () => _delete(item),
                                       icon: const Icon(Icons.close),
                                     ),
