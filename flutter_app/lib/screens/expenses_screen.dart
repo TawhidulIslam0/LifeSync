@@ -25,8 +25,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   Future<void> _load() async {
     try {
       final r = await Future.wait<dynamic>([
-        ApiService.request('/expenses'),
-        ApiService.request('/expenses/summary'),
+        ApiService.request('/expenses', extraHeaders: {}),
+        ApiService.request('/expenses/summary', extraHeaders: {}),
       ]);
       if (!mounted) return;
       _items = r[0] is List ? List<dynamic>.from(r[0] as List) : [];
@@ -199,7 +199,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           'title': titleText,
           'amount': parsed,
           'category': category,
-        },
+        }, extraHeaders: {},
       );
       if (reminderAt != null && created is Map && created['id'] != null) {
         await _scheduleExpenseReminder(
@@ -244,7 +244,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   Future<void> _delete(Map<dynamic, dynamic> item) async {
     try {
       await NotificationService.cancel('expense_${item['id']}');
-      await ApiService.request('/expenses/${item['id']}', method: 'DELETE');
+      await ApiService.request('/expenses/${item['id']}', method: 'DELETE', extraHeaders: {});
       if (!mounted) return;
       await _load();
     } catch (e) {
