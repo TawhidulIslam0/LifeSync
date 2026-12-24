@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../main.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
+import '../services/sync_service.dart';
 import 'auth_screen.dart';
 import 'dashboard_screen.dart';
 import 'expenses_screen.dart';
@@ -42,6 +43,7 @@ class _HomeShellState extends State<HomeShell> {
     NotificationService.init(onTap: _handleNotificationTap);
     pendingNotificationRoute.addListener(_onPendingRoute);
     _onPendingRoute();
+    SyncService.refreshPendingCount();
   }
 
   @override
@@ -82,6 +84,16 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _onMenuSelected(String value) async {
+    if (value == 'sync') {
+      await SyncService.syncNow(pullRemote: true);
+      return;
+    }
+
+    if (value == 'retry_sync') {
+      await SyncService.retryFailed();
+      return;
+    }
+
     if (value == 'notifications') {
       await Navigator.of(context).push(
         MaterialPageRoute(
@@ -102,6 +114,90 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  Widget _buildSyncIndicator(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return ValueListenableBuilder<SyncStatusSnapshot>(
+      valueListenable: SyncService.status,
+      builder: (context, snap, _) {
+        final hasError = snap.lastError != null && snap.lastError!.isNotEmpty;
+
+        late final String label;
+        late final IconData icon;
+        late final Color bg;
+        late final Color fg;
+
+        if (snap.isSyncing) {
+          label = 'Syncing…';
+          icon = Icons.sync;
+          bg = scheme.secondaryContainer;
+          fg = scheme.onSecondaryContainer;
+        } else if (!snap.isOnline) {
+          label = snap.pendingCount > 0
+              ? 'Offline · ${snap.pendingCount} pending'
+              : 'Offline';
+          icon = Icons.cloud_off;
+          bg = scheme.surfaceContainerHighest;
+          fg = scheme.onSurfaceVariant;
+        } else if (snap.pendingCount > 0 || hasError) {
+          label = '${snap.pendingCount} pending';
+          icon = hasError ? Icons.error_outline : Icons.cloud_upload_outlined;
+          bg = scheme.errorContainer;
+          fg = scheme.onErrorContainer;
+        } else {
+          return const SizedBox.shrink();
+        }
+
+        return Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Material(
+                color: bg,
+                borderRadius: BorderRadius.circular(999),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: snap.isSyncing
+                      ? null
+                      : () => SyncService.syncNow(pullRemote: true),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 15, color: fg),
+                        const SizedBox(width: 5),
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: fg,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (!snap.isSyncing && (hasError || snap.pendingCount > 0))
+                IconButton(
+                  tooltip: 'Retry sync',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => SyncService.retryFailed(),
+                  icon: Icon(Icons.refresh, size: 18, color: fg),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final primary = Theme.of(context).colorScheme.primary;
@@ -119,9 +215,30 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
+          _buildSyncIndicator(context),
           PopupMenuButton<String>(
             onSelected: _onMenuSelected,
             itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'sync',
+                child: Row(
+                  children: [
+                    Icon(Icons.sync, size: 18),
+                    SizedBox(width: 8),
+                    Text('Sync now'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'retry_sync',
+                child: Row(
+                  children: [
+                    Icon(Icons.refresh, size: 18),
+                    SizedBox(width: 8),
+                    Text('Retry failed sync'),
+                  ],
+                ),
+              ),
               PopupMenuItem(
                 value: 'notifications',
                 child: Row(
