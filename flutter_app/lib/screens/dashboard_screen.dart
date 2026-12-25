@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/dashboard_service.dart';
+import '../widgets/lifesync_ui.dart';
 
 class DashboardScreen extends StatefulWidget {
   final ValueChanged<int>? onNavigateTab;
@@ -57,21 +58,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Could not load dashboard: ${snap.error}'),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: _refresh,
-                      child: const Text('Retry'),
-                    ),
-                  ],
-                ),
-              ),
+            return ErrorStateView(
+              message: 'Could not load dashboard: ${snap.error}',
+              onRetry: _refresh,
             );
           }
 
@@ -81,7 +70,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.pageH,
+              vertical: AppSpacing.sectionGap,
+            ),
             children: [
               _HeroProgressCard(
                 pct: pct,
@@ -98,7 +90,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 onExpense: () => _goToTab(4),
                 onCalendar: () => _goToTab(3),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.sectionGap),
               _SummaryPair(
                 habitsDone: data.habitsCompletedToday,
                 habitsTotal: data.habitsTotal,
@@ -107,7 +99,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 onHabitsTap: () => _goToTab(2),
                 onMoneyTap: () => _goToTab(4),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.sectionGap),
               _TasksCard(
                 title: 'Focus Today',
                 actionLabel: 'See all',
@@ -115,9 +107,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 overdueTasks: data.overdueTasks,
                 todayTasks: data.todayTasks,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.sectionGap),
               _WeeklyChartCard(counts: data.weeklyCompletedByDay),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.sectionGap),
               _ListCard(
                 title: 'Upcoming Deadlines',
                 emptyText: 'No deadlines in the next 14 days.',
@@ -129,7 +121,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.sectionGap),
               _ListCard(
                 title: 'Upcoming Reminders',
                 emptyText: 'No reminders scheduled.',
@@ -141,7 +133,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   );
                 }).toList(),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.sectionGap),
               _ListCard(
                 title: 'Recent Activity',
                 emptyText: 'No recent activity yet.',
@@ -210,10 +202,15 @@ class _HeroProgressCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Daily Completion',
-                  style: Theme.of(context).textTheme.titleMedium,
+                Expanded(
+                  child: Text(
+                    'Daily Completion',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ),
+                const SizedBox(width: 12),
                 Text(
                   '$pct%',
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -327,17 +324,23 @@ class _SummaryPair extends StatelessWidget {
         Expanded(
           child: Card(
             child: InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
               onTap: onHabitsTap,
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Habits Today'),
+                    const Text(
+                      'Habits Today',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     const SizedBox(height: 6),
                     Text(
                       '$habitsDone / $habitsTotal',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
@@ -354,17 +357,23 @@ class _SummaryPair extends StatelessWidget {
         Expanded(
           child: Card(
             child: InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
               onTap: onMoneyTap,
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Monthly Spend'),
+                    const Text(
+                      'Monthly Spend',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     const SizedBox(height: 6),
                     Text(
                       '\$${monthlyTotal.toStringAsFixed(0)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
@@ -414,12 +423,10 @@ class _TasksCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.titleMedium),
-                TextButton(onPressed: onAction, child: Text(actionLabel)),
-              ],
+            SectionHeader(
+              title: title,
+              actionLabel: actionLabel,
+              onAction: onAction,
             ),
             if (overduePreview.isNotEmpty) ...[
               Text(
@@ -435,7 +442,11 @@ class _TasksCard extends StatelessWidget {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(Icons.warning_amber_rounded, color: scheme.error),
-                  title: Text((t['title'] ?? 'Task').toString()),
+                  title: Text(
+                    (t['title'] ?? 'Task').toString(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
               const Divider(),
@@ -456,6 +467,8 @@ class _TasksCard extends StatelessWidget {
                   ),
                   title: Text(
                     (t['title'] ?? 'Task').toString(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       decoration: done ? TextDecoration.lineThrough : null,
                     ),
@@ -486,10 +499,7 @@ class _WeeklyChartCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Weekly Productivity',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            const SectionHeader(title: 'Weekly Productivity'),
             const SizedBox(height: 12),
             SizedBox(
               height: 110,
@@ -502,18 +512,32 @@ class _WeeklyChartCard extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        Text('$v', style: Theme.of(context).textTheme.labelSmall),
+                        Text(
+                          '$v',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
                         const SizedBox(height: 4),
-                        Container(
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 250),
+                          curve: Curves.easeOutCubic,
                           height: h < 6 ? 6 : h,
                           margin: const EdgeInsets.symmetric(horizontal: 4),
                           decoration: BoxDecoration(
-                            color: i == 6 ? scheme.primary : scheme.primaryContainer,
+                            color: i == 6
+                                ? scheme.primary
+                                : scheme.primaryContainer,
                             borderRadius: BorderRadius.circular(6),
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(labels[i], style: Theme.of(context).textTheme.labelSmall),
+                        Text(
+                          labels[i],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
                       ],
                     ),
                   );
@@ -558,7 +582,7 @@ class _ListCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            SectionHeader(title: title),
             const SizedBox(height: 6),
             if (items.isEmpty)
               Padding(
@@ -571,8 +595,18 @@ class _ListCard extends StatelessWidget {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(item.icon, size: 20),
-                  title: Text(item.title),
-                  subtitle: item.subtitle.isEmpty ? null : Text(item.subtitle),
+                  title: Text(
+                    item.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: item.subtitle.isEmpty
+                      ? null
+                      : Text(
+                          item.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                 ),
               ),
           ],
