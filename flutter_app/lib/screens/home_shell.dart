@@ -135,6 +135,39 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  Future<void> _openThemeDialog() async {
+    final current = appThemeMode.value;
+    final picked = await showDialog<ThemeMode>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Theme'),
+        children: [
+          RadioListTile<ThemeMode>(
+            value: ThemeMode.system,
+            groupValue: current,
+            title: const Text('System'),
+            onChanged: (v) => Navigator.pop(ctx, v),
+          ),
+          RadioListTile<ThemeMode>(
+            value: ThemeMode.light,
+            groupValue: current,
+            title: const Text('Light'),
+            onChanged: (v) => Navigator.pop(ctx, v),
+          ),
+          RadioListTile<ThemeMode>(
+            value: ThemeMode.dark,
+            groupValue: current,
+            title: const Text('Dark'),
+            onChanged: (v) => Navigator.pop(ctx, v),
+          ),
+        ],
+      ),
+    );
+    if (picked != null) {
+      await setAppThemeMode(picked);
+    }
+  }
+
   Future<void> _onMenuSelected(String value) async {
     if (value == 'sync') {
       await SyncService.syncNow(pullRemote: true);
@@ -143,6 +176,11 @@ class _HomeShellState extends State<HomeShell> {
 
     if (value == 'retry_sync') {
       await SyncService.retryFailed();
+      return;
+    }
+
+    if (value == 'theme') {
+      await _openThemeDialog();
       return;
     }
 
@@ -260,15 +298,20 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             Icon(Icons.auto_awesome_rounded, color: primary),
             const SizedBox(width: 9),
-            Text(
-              _titles[_index],
-              style: const TextStyle(fontWeight: FontWeight.w800),
+            Expanded(
+              child: Text(
+                _titles[_index],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
             ),
           ],
         ),
         actions: [
           _buildSyncIndicator(context),
           PopupMenuButton<String>(
+            tooltip: 'More options',
             onSelected: _onMenuSelected,
             itemBuilder: (_) => const [
               PopupMenuItem(
@@ -288,6 +331,16 @@ class _HomeShellState extends State<HomeShell> {
                     Icon(Icons.refresh, size: 18),
                     SizedBox(width: 8),
                     Text('Retry failed sync'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'theme',
+                child: Row(
+                  children: [
+                    Icon(Icons.brightness_6_outlined, size: 18),
+                    SizedBox(width: 8),
+                    Text('Theme'),
                   ],
                 ),
               ),
