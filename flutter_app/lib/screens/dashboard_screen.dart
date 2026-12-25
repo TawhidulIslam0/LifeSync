@@ -1,219 +1,583 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
-import '../services/api_service.dart';
-import '../widgets/common.dart';
+import '../services/dashboard_service.dart';
 
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key});
+  final ValueChanged<int>? onNavigateTab;
+
+  const DashboardScreen({
+    super.key,
+    this.onNavigateTab,
+  });
+
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  bool _loading = true;
-  List<dynamic> _tasks = [];
-  List<dynamic> _habits = [];
-  Map<String, dynamic> _money = {};
-
-  String _formatDateShort(dynamic raw) {
-    final s = raw?.toString() ?? '';
-    if (s.isEmpty) return 'No due date';
-    return s.length >= 10 ? s.substring(0, 10) : s;
-  }
-
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      final results = await Future.wait<dynamic>([
-        ApiService.request('/tasks', extraHeaders: {}),
-        ApiService.request('/habits', extraHeaders: {}),
-        ApiService.request('/expenses/summary', extraHeaders: {}),
-      ]);
-      if (!mounted) return;
-      _tasks = results[0] is List ? List<dynamic>.from(results[0] as List) : [];
-      _habits = results[1] is List ? List<dynamic>.from(results[1] as List) : [];
-      _money = results[2] is Map
-          ? Map<String, dynamic>.from(results[2] as Map)
-          : {};
-    } catch (e) {
-      if (mounted) showMessage(context, e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
+  final DashboardService _service = DashboardService();
+  late Future<DashboardSnapshot> _snapshotFuture;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _snapshotFuture = _service.loadSnapshot();
+  }
+
+  Future<void> _refresh() async {
+    final next = _service.loadSnapshot();
+    // Block body: setState must not receive a Future.
+    setState(() {
+      _snapshotFuture = next;
+    });
+    await next;
+  }
+
+  void _goToTab(int index) {
+    widget.onNavigateTab?.call(index);
+  }
+
+  String _formatDate(Object? raw, {bool withTime = false}) {
+    final date = parseDate(raw);
+    if (date == null) return '';
+    final l10n = MaterialLocalizations.of(context);
+    final day = l10n.formatMediumDate(date);
+    if (!withTime) return day;
+    final time = l10n.formatTimeOfDay(TimeOfDay.fromDateTime(date));
+    return '$day, $time';
   }
 
   @override
   Widget build(BuildContext context) {
-    final name =
-        ApiService.currentUser?['name']?.toString().split(' ').first ?? 'there';
-    final pending = _tasks.where((e) => e is Map && e['completed'] != true).length;
-    final currency = ApiService.currentUser?['currency']?.toString() ?? 'USD';
-    final amount = double.tryParse(_money['this_month']?.toString() ?? '0') ?? 0;
-    final progress = _tasks.isEmpty ? 0.0 : (_tasks.length - pending) / _tasks.length;
-    final upcomingTasks = _tasks
-        .whereType()
-        .where((e) => e['completed'] != true)
-        .take(4)
-        .toList();
-
     return RefreshIndicator(
-      onRefresh: _load,
-      child: _loading
-          ? const LoadingView()
-          : ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                Text(
-                  'Hello, $name 👋',
-                  style: Theme.of(context)
-                      .textTheme
-                      .headlineMedium
-                      ?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  DateFormat('EEEE, MMMM d').format(DateTime.now()),
-                  style: TextStyle(color: Colors.blueGrey.shade600),
-                ),
-                const SizedBox(height: 22),
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Theme.of(context).colorScheme.primary,
-                        Theme.of(context).colorScheme.tertiary,
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'A little progress adds up.',
-                        style: TextStyle(color: Colors.white70),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '$pending things left on your list',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 23,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 15),
-                      LinearProgressIndicator(
-                        value: progress.clamp(0.0, 1.0),
-                        backgroundColor: Colors.white24,
-                        color: Colors.white,
-                        minHeight: 7,
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 22),
-                GridView.count(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.65,
+      onRefresh: _refresh,
+      child: FutureBuilder<DashboardSnapshot>(
+        future: _snapshotFuture,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snap.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    _StatCard(
-                      icon: Icons.check_circle_outline,
-                      label: 'Tasks left',
-                      value: '$pending',
-                    ),
-                    _StatCard(
-                      icon: Icons.flag_outlined,
-                      label: 'Your habits',
-                      value: '${_habits.length}',
-                    ),
-                    _StatCard(
-                      icon: Icons.payments_outlined,
-                      label: 'Spent this month',
-                      value: NumberFormat.simpleCurrency(name: currency)
-                          .format(amount),
-                    ),
-                    const _StatCard(
-                      icon: Icons.shopping_bag_outlined,
-                      label: 'Keep it moving',
-                      value: 'One step at a time',
+                    Text('Could not load dashboard: ${snap.error}'),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _refresh,
+                      child: const Text('Retry'),
                     ),
                   ],
                 ),
-                const SizedBox(height: 24),
-                const SectionTitle('Upcoming tasks'),
-                const SizedBox(height: 10),
-                if (upcomingTasks.isEmpty)
-                  const EmptyState(
-                    icon: Icons.event_available_outlined,
-                    title: 'Nothing on your list yet',
-                    subtitle: 'Add a task when something needs your attention.',
-                  )
-                else
-                  ...upcomingTasks.map(
-                    (t) => Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.radio_button_unchecked),
-                        title: Text(t['title']?.toString() ?? ''),
-                        subtitle: Text(_formatDateShort(t['due_date'])),
-                        dense: true,
+              ),
+            );
+          }
+
+          final data = snap.data!;
+          final pct = (data.dailyCompletionPct * 100).round();
+          final topCategory = _topExpenseCategory(data.monthlyExpenseByCategory);
+
+          return ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              _HeroProgressCard(
+                pct: pct,
+                progress: data.dailyCompletionPct,
+                todayCount: data.todayTasks.length,
+                habitsDone: data.habitsCompletedToday,
+                habitsTotal: data.habitsTotal,
+                overdueCount: data.overdueTasks.length,
+              ),
+              const SizedBox(height: 12),
+              _QuickAddRow(
+                onTask: () => _goToTab(1),
+                onHabit: () => _goToTab(2),
+                onExpense: () => _goToTab(4),
+                onCalendar: () => _goToTab(3),
+              ),
+              const SizedBox(height: 16),
+              _SummaryPair(
+                habitsDone: data.habitsCompletedToday,
+                habitsTotal: data.habitsTotal,
+                monthlyTotal: data.monthlyExpenseTotal,
+                topCategory: topCategory,
+                onHabitsTap: () => _goToTab(2),
+                onMoneyTap: () => _goToTab(4),
+              ),
+              const SizedBox(height: 16),
+              _TasksCard(
+                title: 'Focus Today',
+                actionLabel: 'See all',
+                onAction: () => _goToTab(1),
+                overdueTasks: data.overdueTasks,
+                todayTasks: data.todayTasks,
+              ),
+              const SizedBox(height: 16),
+              _WeeklyChartCard(counts: data.weeklyCompletedByDay),
+              const SizedBox(height: 16),
+              _ListCard(
+                title: 'Upcoming Deadlines',
+                emptyText: 'No deadlines in the next 14 days.',
+                items: data.upcomingDeadlines.map((t) {
+                  return _RowItem(
+                    icon: Icons.flag_outlined,
+                    title: (t['title'] ?? 'Task').toString(),
+                    subtitle: _formatDate(taskDue(t)),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              _ListCard(
+                title: 'Upcoming Reminders',
+                emptyText: 'No reminders scheduled.',
+                items: data.upcomingReminders.map((r) {
+                  return _RowItem(
+                    icon: Icons.notifications_active_outlined,
+                    title: (r['title'] ?? 'Reminder').toString(),
+                    subtitle: _formatDate(reminderTime(r), withTime: true),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              _ListCard(
+                title: 'Recent Activity',
+                emptyText: 'No recent activity yet.',
+                items: data.recentActivity.map((a) {
+                  return _RowItem(
+                    icon: _iconForDomain(a.domain),
+                    title: a.title,
+                    subtitle: a.subtitle,
+                  );
+                }).toList(),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  String? _topExpenseCategory(Map<String, double> byCategory) {
+    if (byCategory.isEmpty) return null;
+    return byCategory.entries
+        .reduce((a, b) => b.value > a.value ? b : a)
+        .key;
+  }
+
+  IconData _iconForDomain(String domain) {
+    switch (domain) {
+      case 'habits':
+        return Icons.check_circle_outline;
+      case 'expenses':
+        return Icons.receipt_long_outlined;
+      case 'shopping':
+        return Icons.shopping_bag_outlined;
+      default:
+        return Icons.task_alt;
+    }
+  }
+}
+
+class _HeroProgressCard extends StatelessWidget {
+  final int pct;
+  final double progress;
+  final int todayCount;
+  final int habitsDone;
+  final int habitsTotal;
+  final int overdueCount;
+
+  const _HeroProgressCard({
+    required this.pct,
+    required this.progress,
+    required this.todayCount,
+    required this.habitsDone,
+    required this.habitsTotal,
+    required this.overdueCount,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Daily Completion',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                Text(
+                  '$pct%',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: scheme.primary,
                       ),
-                    ),
-                  ),
-                const SizedBox(height: 20),
-                OutlinedButton.icon(
-                  onPressed: _load,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Refresh overview'),
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: progress.clamp(0.0, 1.0),
+                minHeight: 8,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 16,
+              runSpacing: 6,
+              children: [
+                Text('Today: $todayCount tasks'),
+                Text('Habits: $habitsDone/$habitsTotal'),
+                Text(
+                  'Overdue: $overdueCount',
+                  style: TextStyle(
+                    color: overdueCount > 0 ? scheme.error : null,
+                    fontWeight: overdueCount > 0 ? FontWeight.w700 : null,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.icon,
-    required this.label,
-    required this.value,
+class _QuickAddRow extends StatelessWidget {
+  final VoidCallback onTask;
+  final VoidCallback onHabit;
+  final VoidCallback onExpense;
+  final VoidCallback onCalendar;
+
+  const _QuickAddRow({
+    required this.onTask,
+    required this.onHabit,
+    required this.onExpense,
+    required this.onCalendar,
   });
-  final IconData icon;
-  final String label, value;
+
   @override
-  Widget build(BuildContext context) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(height: 8),
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          ActionChip(
+            avatar: const Icon(Icons.add_task, size: 18),
+            label: const Text('Task'),
+            onPressed: onTask,
+          ),
+          const SizedBox(width: 8),
+          ActionChip(
+            avatar: const Icon(Icons.flag, size: 18),
+            label: const Text('Habit'),
+            onPressed: onHabit,
+          ),
+          const SizedBox(width: 8),
+          ActionChip(
+            avatar: const Icon(Icons.attach_money, size: 18),
+            label: const Text('Expense'),
+            onPressed: onExpense,
+          ),
+          const SizedBox(width: 8),
+          ActionChip(
+            avatar: const Icon(Icons.calendar_month, size: 18),
+            label: const Text('Calendar'),
+            onPressed: onCalendar,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SummaryPair extends StatelessWidget {
+  final int habitsDone;
+  final int habitsTotal;
+  final double monthlyTotal;
+  final String? topCategory;
+  final VoidCallback onHabitsTap;
+  final VoidCallback onMoneyTap;
+
+  const _SummaryPair({
+    required this.habitsDone,
+    required this.habitsTotal,
+    required this.monthlyTotal,
+    required this.topCategory,
+    required this.onHabitsTap,
+    required this.onMoneyTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = habitsTotal == 0 ? 0.0 : habitsDone / habitsTotal;
+    return Row(
+      children: [
+        Expanded(
+          child: Card(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onHabitsTap,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Habits Today'),
+                    const SizedBox(height: 6),
+                    Text(
+                      '$habitsDone / $habitsTotal',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(value: ratio.clamp(0.0, 1.0)),
+                  ],
+                ),
               ),
-              Text(
-                label,
-                style: TextStyle(color: Colors.blueGrey.shade500, fontSize: 12),
-              ),
-            ],
+            ),
           ),
         ),
-      );
+        const SizedBox(width: 12),
+        Expanded(
+          child: Card(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onMoneyTap,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Monthly Spend'),
+                    const SizedBox(height: 6),
+                    Text(
+                      '\$${monthlyTotal.toStringAsFixed(0)}',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      topCategory == null ? 'No expenses yet' : 'Top: $topCategory',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TasksCard extends StatelessWidget {
+  final String title;
+  final String actionLabel;
+  final VoidCallback onAction;
+  final List<Record> overdueTasks;
+  final List<Record> todayTasks;
+
+  const _TasksCard({
+    required this.title,
+    required this.actionLabel,
+    required this.onAction,
+    required this.overdueTasks,
+    required this.todayTasks,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final overduePreview = overdueTasks.take(3).toList();
+    final todayPreview = todayTasks.take(4).toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleMedium),
+                TextButton(onPressed: onAction, child: Text(actionLabel)),
+              ],
+            ),
+            if (overduePreview.isNotEmpty) ...[
+              Text(
+                'Overdue',
+                style: TextStyle(
+                  color: scheme.error,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+              ),
+              ...overduePreview.map(
+                (t) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.warning_amber_rounded, color: scheme.error),
+                  title: Text((t['title'] ?? 'Task').toString()),
+                ),
+              ),
+              const Divider(),
+            ],
+            if (todayPreview.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('No tasks due today.'),
+              )
+            else
+              ...todayPreview.map((t) {
+                final done = parseBool(t['completed'] ?? t['is_completed']);
+                return ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    done ? Icons.check_circle : Icons.radio_button_unchecked,
+                  ),
+                  title: Text(
+                    (t['title'] ?? 'Task').toString(),
+                    style: TextStyle(
+                      decoration: done ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WeeklyChartCard extends StatelessWidget {
+  final List<int> counts;
+
+  const _WeeklyChartCard({required this.counts});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final maxVal = counts.fold<int>(1, (a, b) => a > b ? a : b);
+    const labels = ['6d', '5d', '4d', '3d', '2d', '1d', 'Today'];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Weekly Productivity',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 110,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: List.generate(7, (i) {
+                  final v = i < counts.length ? counts[i] : 0;
+                  final h = (v / maxVal) * 56;
+                  return Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text('$v', style: Theme.of(context).textTheme.labelSmall),
+                        const SizedBox(height: 4),
+                        Container(
+                          height: h < 6 ? 6 : h,
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          decoration: BoxDecoration(
+                            color: i == 6 ? scheme.primary : scheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(labels[i], style: Theme.of(context).textTheme.labelSmall),
+                      ],
+                    ),
+                  );
+                }),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RowItem {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  const _RowItem({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+}
+
+class _ListCard extends StatelessWidget {
+  final String title;
+  final String emptyText;
+  final List<_RowItem> items;
+
+  const _ListCard({
+    required this.title,
+    required this.emptyText,
+    required this.items,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 6),
+            if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(emptyText),
+              )
+            else
+              ...items.map(
+                (item) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(item.icon, size: 20),
+                  title: Text(item.title),
+                  subtitle: item.subtitle.isEmpty ? null : Text(item.subtitle),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
