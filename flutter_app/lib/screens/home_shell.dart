@@ -27,7 +27,9 @@ class _HomeShellState extends State<HomeShell> {
   final CalendarService _calendarService = CalendarService();
 
   late final List<Widget> _pages = [
-    const DashboardScreen(),
+    DashboardScreen(
+      onNavigateTab: (index) => setState(() => _index = index),
+    ),
     const TasksScreen(),
     const HabitsScreen(),
     CalendarScreen(
