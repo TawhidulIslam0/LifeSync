@@ -155,4 +155,6 @@ class OfflineRepository {
   static void unawaitedSync() {
     Future.microtask(() => SyncService.syncNow(pullRemote: false));
   }
+
+  static Future<void> update({required String domain, required String basePath, required String id, required Map<String, dynamic> payload}) async {}
 }
