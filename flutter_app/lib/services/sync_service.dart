@@ -192,6 +192,7 @@ class SyncService {
         await _pullDomain('habits', '/habits');
         await _pullDomain('expenses', '/expenses');
         await _pullDomain('shopping', '/shopping');
+        await _pullDomain('notes', '/notes');
         await LocalDb.setMeta(
           'last_synced_at',
           DateTime.now().toUtc().toIso8601String(),
