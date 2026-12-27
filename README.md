@@ -49,6 +49,8 @@ The first start creates the `lifesync` database and tables automatically. To ins
 docker compose ps
 ```
 
+For an existing database, apply `backend/sql/migrations/001_notes.sql` once before using Notes.
+
 ## 2. Start the backend (Windows PowerShell or Git Bash)
 
 ```bash
@@ -92,6 +94,9 @@ For Android development over local HTTP, add `android:usesCleartextTraffic="true
 - Expenses: record categorized spending, view this-month and lifetime totals, delete.
 - Shopping list: add item and optional quantity, check off, delete.
 - Dashboard overview with pending tasks, habits, and monthly spending.
+- Global search across tasks, habits, expenses, and notes.
+- Personal notes with offline editing and account sync.
+- Shareable JSON backup of cached LifeSync records and settings.
 - Pull-to-refresh, empty states, form validation, and readable API error messages.
 - Backend security basics: Helmet, rate limiting, request-size limit, input validation, parameterized SQL, password hashing.
 
@@ -113,3 +118,5 @@ For Android development over local HTTP, add `android:usesCleartextTraffic="true
 | DELETE | `/api/expenses/:id` | Yes | Delete expense |
 | GET/POST | `/api/shopping` | Yes | List/add shopping items |
 | PATCH/DELETE | `/api/shopping/:id` | Yes | Check off/delete item |
+| GET/POST | `/api/notes` | Yes | List/create personal notes |
+| PATCH/DELETE | `/api/notes/:id` | Yes | Update/delete a note |
