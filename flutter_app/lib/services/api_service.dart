@@ -59,6 +59,7 @@ class ApiService {
     if (authenticated && _token != null) {
       headers['Authorization'] = 'Bearer $_token';
     }
+    headers.addAll(extraHeaders);
     late http.Response response;
     try {
       switch (method) {
@@ -156,8 +157,8 @@ class ApiService {
       final next = map['next_occurrence'] is Map
           ? Map<String, dynamic>.from(map['next_occurrence'] as Map)
           : (map['next'] is Map
-              ? Map<String, dynamic>.from(map['next'] as Map)
-              : null);
+                ? Map<String, dynamic>.from(map['next'] as Map)
+                : null);
       return (task, next);
     }
     return (<String, dynamic>{}, null);
