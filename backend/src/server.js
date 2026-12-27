@@ -38,6 +38,7 @@ app.use('/api/tasks', auth, idempotency, require('./routes/tasks'));
 app.use('/api/habits', auth, idempotency, require('./routes/habits'));
 app.use('/api/expenses', auth, idempotency, require('./routes/expenses'));
 app.use('/api/shopping', auth, idempotency, require('./routes/shopping'));
+app.use('/api/notes', auth, idempotency, require('./routes/notes'));
 
 app.get('/api/me', auth, async (req, res, next) => {
   try {
