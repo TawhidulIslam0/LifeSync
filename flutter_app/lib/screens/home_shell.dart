@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../main.dart';
 import '../models/calendar_entry.dart';
 import '../services/api_service.dart';
+import '../services/backup_service.dart';
 import '../services/calendar_export_service.dart';
 import '../services/calendar_service.dart';
 import '../services/notification_service.dart';
@@ -12,6 +13,8 @@ import 'dashboard_screen.dart';
 import 'expenses_screen.dart';
 import 'habits_screen.dart';
 import 'notification_settings_screen.dart';
+import 'notes_screen.dart';
+import 'search_screen.dart';
 import 'shopping_screen.dart';
 import 'tasks_screen.dart';
 
@@ -193,6 +196,26 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
 
+    if (value == 'notes') {
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const NotesScreen()));
+      return;
+    }
+
+    if (value == 'backup') {
+      try {
+        await BackupService.shareBackup();
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not export backup: $error')),
+          );
+        }
+      }
+      return;
+    }
+
     if (value == 'logout') {
       final nav = Navigator.of(context);
       await ApiService.signOut();
@@ -202,6 +225,31 @@ class _HomeShellState extends State<HomeShell> {
         (r) => false,
       );
     }
+  }
+
+  Future<void> _openGlobalSearch() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SearchScreen(
+          onSelect: (domain) {
+            Navigator.of(context).pop();
+            if (domain == 'notes') {
+              Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const NotesScreen()));
+              return;
+            }
+            final index = switch (domain) {
+              'tasks' => 1,
+              'habits' => 2,
+              'expenses' => 4,
+              _ => 0,
+            };
+            if (mounted) setState(() => _index = index);
+          },
+        ),
+      ),
+    );
   }
 
   Widget _buildSyncIndicator(BuildContext context) {
@@ -309,6 +357,11 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Search',
+            onPressed: _openGlobalSearch,
+            icon: const Icon(Icons.search),
+          ),
           _buildSyncIndicator(context),
           PopupMenuButton<String>(
             tooltip: 'More options',
@@ -351,6 +404,26 @@ class _HomeShellState extends State<HomeShell> {
                     Icon(Icons.notifications_outlined, size: 18),
                     SizedBox(width: 8),
                     Text('Notifications'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'notes',
+                child: Row(
+                  children: [
+                    Icon(Icons.sticky_note_2_outlined, size: 18),
+                    SizedBox(width: 8),
+                    Text('Notes'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'backup',
+                child: Row(
+                  children: [
+                    Icon(Icons.backup_outlined, size: 18),
+                    SizedBox(width: 8),
+                    Text('Export backup'),
                   ],
                 ),
               ),
